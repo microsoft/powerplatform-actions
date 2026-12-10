@@ -7,8 +7,36 @@ on:
     branches: [ main ]
 
 jobs:
+  installer-validation:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+      fail-fast: false
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      with:
+        persist-credentials: false
+
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      with:
+        node-version: 24.x
+
+    - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+      with:
+        dotnet-version: 10.0.x
+
+    - name: Validate shipped PAC installer with checkout NuGet configuration
+      run: node build/validateInstaller.cjs
+
   build-and-test:
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      packages: read
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
@@ -21,25 +49,33 @@ jobs:
       WF_APP_USER_ID: "9221a039-7e8f-4495-bb45-c97640522bad"
 
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       with:
         lfs: true
 
     - name: Setup Node.js environment
-      uses: actions/setup-node@v3
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
       with:
         node-version: 24.x
         registry-url: https://npm.pkg.github.com
 
-    - name: Install npm@9
-      run: npm i -g npm@9
+    - name: Configure npm
+      # Match powerplatform-build-tools; the package must grant this repo Actions read access.
+      shell: bash
+      run: npm config set "//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}"
+      env:
+        NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Install npm@11
+      run: npm i -g npm@11
+
+    - name: Install npm dependencies
+      run: npm ci
 
     - name: Build and test
-      run: |
-        npm config set //npm.pkg.github.com/:_authToken=${{ secrets.GPR_ACCESS_TOKEN }}
-        npm ci
-        npm run ci
+      run: npm run ci
       env:
+        NODE_OPTIONS: --no-experimental-strip-types
         AZ_DevOps_Read_PAT: ${{ secrets.AZ_DevOps_Read_PAT }}
 
     - name: Install PAC
@@ -153,7 +189,7 @@ jobs:
         add-required-components: true
 
     - name: Test delete-environment action with username/password
-      if: always() # Clean up created environments even on failed run
+      if: ${{ always() && steps.create-environment.outputs.environment-url != '' }}
       uses: ./delete-environment
       with:
         environment-url: ${{ steps.create-environment.outputs.environment-url }}
@@ -162,14 +198,14 @@ jobs:
 
     - name: Upload pac CLI logs
       if: always()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: pac-cli-log ${{ matrix.os }}
         path: ./dist/pac*/tools/logs/pac-log.txt
 
     - name: Upload test logs
       if: always()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: Test Logs ${{ matrix.os }}
         path: ./out/logs/*-tests.log
