@@ -4,7 +4,7 @@ name: 'actions-install'
 description: 'Power Platform Actions Install -- Installs the Power Platform CLI (pac) for use in other actions.  Pulls from nuget.org if arguments are not provided.'
 inputs:
   nuget-feed-override:
-    description: 'Override the nuget feed used to pull the PAC package.  This can be a local folder containing pre-downloaded packages.  Defaults to nuget.org.'
+    description: 'Override the nuget feed used to pull the PAC package.  This can be a local folder containing pre-downloaded packages.  Defaults to nuget.org.  Installation uses an isolated NuGet configuration, ignoring repository and user package sources.'
     required: false
     # default: 'https://api.nuget.org/v3/index.json'
 

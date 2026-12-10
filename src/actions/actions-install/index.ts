@@ -127,19 +127,17 @@ async function nugetInstall(packageName: string, packageVersion: string, nugetFe
     await checkForInstallationTool('nuget');
 
     const toolpath = await fs.mkdtemp(path.join(os.tmpdir(), 'powerplatform-actions-'));
-    let nugetConfigFile: string | undefined = undefined;
+    const nugetConfigFile = path.resolve(toolpath, 'nuget.config');
 
     try {
-        if (nugetFeedOverride && nugetFeedOverride !== 'https://api.nuget.org/v3/index.json') {
-            nugetConfigFile = await createNugetConfigViaNuget(toolpath, nugetFeedOverride, nugetFeedUsername, nugetFeedPassword);
-        }
+        await createNugetConfigViaNuget(nugetConfigFile, nugetFeedOverride || 'https://api.nuget.org/v3/index.json', nugetFeedUsername, nugetFeedPassword);
 
         const installArgs = ['install', packageName,
             '-Version', packageVersion,
             '-DependencyVersion', 'ignore', // There are no dependencies, so don't waste that time checking
             '-NonInteractive',
-            '-OutputDirectory', toolpath];
-        nugetConfigFile && installArgs.push('-ConfigFile', nugetConfigFile);
+            '-OutputDirectory', toolpath,
+            '-ConfigFile', nugetConfigFile];
 
         await exec.getExecOutput('nuget', installArgs);
 
@@ -151,9 +149,7 @@ async function nugetInstall(packageName: string, packageVersion: string, nugetFe
             core.addPath(pacPathWithoutExecutable);
         }
     } finally {
-        if (nugetConfigFile) {
-            await fs.rm(nugetConfigFile);
-        }
+        await fs.rm(nugetConfigFile, { force: true });
     }
 }
 
@@ -163,15 +159,12 @@ async function dotnetInstall(packageName: string, packageVersion: string, nugetF
     await checkForInstallationTool('dotnet');
 
     const toolpath = await fs.mkdtemp(path.join(os.tmpdir(), 'powerplatform-actions-'));
-    let nugetConfigFile: string | undefined = undefined;
+    const nugetConfigFile = path.resolve(toolpath, 'nuget.config');
 
     try {
-        if (nugetFeedOverride && nugetFeedOverride !== 'https://api.nuget.org/v3/index.json') {
-            nugetConfigFile = await createNugetConfigViaDotnet(toolpath, nugetFeedOverride, nugetFeedUsername, nugetFeedPassword);
-        }
+        await createNugetConfigViaDotnet(nugetConfigFile, nugetFeedOverride || 'https://api.nuget.org/v3/index.json', nugetFeedUsername, nugetFeedPassword);
 
-        const installArgs = ['tool', 'install', packageName, '--version', packageVersion, '--tool-path', toolpath];
-        nugetConfigFile && installArgs.push('--configfile', nugetConfigFile);
+        const installArgs = ['tool', 'install', packageName, '--version', packageVersion, '--tool-path', toolpath, '--configfile', nugetConfigFile];
         await exec.getExecOutput('dotnet', installArgs);
 
         core.exportVariable(PacInstalledEnvVarName, 'true');
@@ -182,34 +175,27 @@ async function dotnetInstall(packageName: string, packageVersion: string, nugetF
         }
         core.info(`pac installed to ${process.env[PacPathEnvVarName]}`);
     } finally {
-        if (nugetConfigFile) {
-            // Clean up the nuget config we wrote, as Linux and macOS don't support encrypted credentials,
-            await fs.rm(nugetConfigFile);
-        }
+        // Linux and macOS don't support encrypted feed credentials.
+        await fs.rm(nugetConfigFile, { force: true });
     }
 }
 
-async function createNugetConfigViaNuget(toolDirectory: string, nugetFeedOverride: string, nugetFeedUsername: string, nugetFeedPassword: string): Promise<string> {
+async function createNugetConfigViaNuget(filename: string, nugetFeedOverride: string, nugetFeedUsername: string, nugetFeedPassword: string): Promise<void> {
     core.info(`Adding nuget feed ${nugetFeedOverride} to nuget sources`);
 
-    const filename = path.resolve(toolDirectory, 'nuget.config');
-    await fs.writeFile(filename, `<?xml version="1.0" encoding="utf-8"?><configuration></configuration>`);
+    await fs.writeFile(filename, `<?xml version="1.0" encoding="utf-8"?><configuration><packageSources><clear /></packageSources></configuration>`);
 
     const configArgs = ['sources', 'add', '-name', 'pacNugetFeed', '-source', nugetFeedOverride, `-ConfigFile`, filename];
     nugetFeedUsername && configArgs.push('-username', nugetFeedUsername);
     nugetFeedPassword && configArgs.push('-password', nugetFeedPassword);
 
     await exec.getExecOutput('nuget', configArgs);
-
-    return filename;
 }
 
-async function createNugetConfigViaDotnet(toolDirectory: string, nugetFeedOverride: string, nugetFeedUsername: string, nugetFeedPassword: string): Promise<string> {
+async function createNugetConfigViaDotnet(filename: string, nugetFeedOverride: string, nugetFeedUsername: string, nugetFeedPassword: string): Promise<void> {
     core.info(`Adding nuget feed ${nugetFeedOverride} to dotnet nuget sources`);
 
-    const filename = path.resolve(toolDirectory, 'nuget.config');
-    await exec.getExecOutput('dotnet', ['new', 'nugetconfig', '-o', toolDirectory]);
-    await exec.getExecOutput('dotnet', ['nuget', 'remove', 'source', 'nuget', '--configfile', filename]);
+    await fs.writeFile(filename, `<?xml version="1.0" encoding="utf-8"?><configuration><packageSources><clear /></packageSources></configuration>`);
 
     const nugetSourceArgs = ['nuget', 'add', 'source', nugetFeedOverride, '--name', 'pacNugetFeed', '--configfile', filename];
     nugetFeedUsername && nugetSourceArgs.push('--username', nugetFeedUsername);
@@ -221,8 +207,6 @@ async function createNugetConfigViaDotnet(toolDirectory: string, nugetFeedOverri
     }
 
     await exec.getExecOutput('dotnet', nugetSourceArgs);
-
-    return filename;
 }
 
 async function checkForInstallationTool(toolName: string): Promise<void> {
