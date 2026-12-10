@@ -44,24 +44,8 @@ jobs:
       uses: github/codeql-action/init@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
       with:
         languages: ${{ matrix.language }}
+        build-mode: ${{ matrix.build-mode }}
         config-file: ./.github/codeql/codeql-config.yml
-    
-    - name: Setup Node.js environment
-      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-      with:
-        node-version: 24.x
-        registry-url: https://npm.pkg.github.com
-
-    - name: Install npm@9
-      run: npm i -g npm@9
-
-    - name: Build and test
-      run: |
-        npm config set //npm.pkg.github.com/:_authToken=${{ secrets.GPR_ACCESS_TOKEN }}
-        npm ci
-        npm run ci
-      env:
-        AZ_DevOps_Read_PAT: ${{ secrets.AZ_DevOps_Read_PAT }}
       
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
