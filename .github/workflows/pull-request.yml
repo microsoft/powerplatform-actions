@@ -59,15 +59,22 @@ jobs:
         node-version: 24.x
         registry-url: https://npm.pkg.github.com
 
-    - name: Install npm@9
-      run: npm i -g npm@9
+    - name: Configure npm
+      # Match powerplatform-build-tools; the package must grant this repo Actions read access.
+      shell: bash
+      run: npm config set "//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}"
+      env:
+        NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Install npm@11
+      run: npm i -g npm@11
+
+    - name: Install npm dependencies
+      run: npm ci
 
     - name: Build and test
-      run: |
-        npm ci
-        npm run ci
+      run: npm run ci
       env:
-        NODE_AUTH_TOKEN: ${{ github.token }}
         NODE_OPTIONS: --no-experimental-strip-types
         AZ_DevOps_Read_PAT: ${{ secrets.AZ_DevOps_Read_PAT }}
 
