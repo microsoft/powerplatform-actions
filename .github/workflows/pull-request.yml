@@ -43,10 +43,10 @@ jobs:
       fail-fast: false
     env:
       RUNNER_DEBUG: 1
-      WF_USERNAME: ppdevautomation@ppdevtools.onmicrosoft.com
-      WF_USER_ROLE: "Bot Author"
-      WF_USER_AAD_OBJECT_ID: "b846fe83-cea6-4743-9e35-c158f307dc1e"
-      WF_APP_USER_ID: "9221a039-7e8f-4495-bb45-c97640522bad"
+      WF_USER_ROLE: "System Customizer"
+      WF_USER_AAD_OBJECT_ID: ${{ vars.PP_CI_TEST_USER_ID }}
+      WF_APP_USER_ID: ${{ vars.PP_CI_TEST_APP_ID }}
+      WF_GROUP_ID: ${{ vars.PP_CI_TEST_GROUP_ID }}
 
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -82,26 +82,56 @@ jobs:
       uses: ./actions-install
       id: actions-install
 
-    - name: Test create-environment action with username/password
+    - name: Validate integration configuration
+      shell: pwsh
+      env:
+        PP_CI_APP_ID: ${{ secrets.PP_CI_APP_ID }}
+        PP_CI_TENANT_ID: ${{ secrets.PP_CI_TENANT_ID }}
+        PP_CI_CLIENT_SECRET: ${{ secrets.PP_CI_CLIENT_SECRET }}
+      run: |
+        foreach ($name in 'PP_CI_APP_ID', 'PP_CI_TENANT_ID', 'PP_CI_CLIENT_SECRET',
+                          'WF_USER_AAD_OBJECT_ID', 'WF_APP_USER_ID', 'WF_GROUP_ID') {
+          if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
+            throw "Missing integration configuration: $name"
+          }
+        }
+        if ($env:WF_APP_USER_ID -eq $env:PP_CI_APP_ID) {
+          throw 'The assignment-test app must differ from the CI authentication app.'
+        }
+
+    - name: Test create-environment action with service principal
       uses: ./create-environment
       id: create-environment
       env:
-        PP_ENV_NAME: ${{ format('pp-actions-{0}-pr-{1}', runner.os, github.event.number) }}
+        PP_ENV_NAME: ${{ format('pp-actions-{0}-{1}-{2}', runner.os, github.run_id, github.run_attempt) }}
       with:
-        user-name: ${{ env.WF_USERNAME }}
-        password-secret: ${{ secrets.PASSWORD_PPDEVTOOLS }}
+        app-id: ${{ secrets.PP_CI_APP_ID }}
+        tenant-id: ${{ secrets.PP_CI_TENANT_ID }}
+        client-secret: ${{ secrets.PP_CI_CLIENT_SECRET }}
         name: ${{ env.PP_ENV_NAME }}
         type: Sandbox
         region: unitedstates
         domain: ${{ env.PP_ENV_NAME }}
+
+    - name: Grant CI application access to the disposable environment
+      uses: ./assign-user
+      with:
+        app-id: ${{ secrets.PP_CI_APP_ID }}
+        tenant-id: ${{ secrets.PP_CI_TENANT_ID }}
+        client-secret: ${{ secrets.PP_CI_CLIENT_SECRET }}
+        environment: ${{ steps.create-environment.outputs.environment-url }}
+        user: ${{ secrets.PP_CI_APP_ID }}
+        role: 'System Administrator'
+        application-user: true
 
     - name: Test who-am-i action
       uses: ./who-am-i
       id: who-am-i
       with:
         environment-url: ${{ steps.create-environment.outputs.environment-url }}
-        user-name: ${{ env.WF_USERNAME }}
-        password-secret: ${{ secrets.PASSWORD_PPDEVTOOLS }}
+        app-id: ${{ secrets.PP_CI_APP_ID }}
+        tenant-id: ${{ secrets.PP_CI_TENANT_ID }}
+        client-secret: ${{ secrets.PP_CI_CLIENT_SECRET }}
 
     - name: Show who-am-i output
       run: |
@@ -118,8 +148,9 @@ jobs:
     - name: Test assign-user action with role assignment
       uses: ./assign-user
       with:
-        user-name: ${{ env.WF_USERNAME }}
-        password-secret: ${{ secrets.PASSWORD_PPDEVTOOLS }}
+        app-id: ${{ secrets.PP_CI_APP_ID }}
+        tenant-id: ${{ secrets.PP_CI_TENANT_ID }}
+        client-secret: ${{ secrets.PP_CI_CLIENT_SECRET }}
         environment: ${{ steps.create-environment.outputs.environment-url }}
         user: ${{ env.WF_USER_AAD_OBJECT_ID}}
         role: ${{ env.WF_USER_ROLE}}
@@ -127,8 +158,9 @@ jobs:
     - name: Test assign-user action with application user
       uses: ./assign-user
       with:
-        user-name: ${{ env.WF_USERNAME }}
-        password-secret: ${{ secrets.PASSWORD_PPDEVTOOLS }}
+        app-id: ${{ secrets.PP_CI_APP_ID }}
+        tenant-id: ${{ secrets.PP_CI_TENANT_ID }}
+        client-secret: ${{ secrets.PP_CI_CLIENT_SECRET }}
         environment: ${{ steps.create-environment.outputs.environment-url }}
         user: ${{ env.WF_APP_USER_ID}}
         role: ${{ env.WF_USER_ROLE}}
@@ -138,11 +170,12 @@ jobs:
     - name: Test assign-group action
       uses: ./assign-group
       with:
-        user-name: ${{ env.WF_USERNAME }}
-        password-secret: ${{ secrets.PASSWORD_PPDEVTOOLS }}
+        app-id: ${{ secrets.PP_CI_APP_ID }}
+        tenant-id: ${{ secrets.PP_CI_TENANT_ID }}
+        client-secret: ${{ secrets.PP_CI_CLIENT_SECRET }}
         environment: ${{ steps.create-environment.outputs.environment-url }}
-        group: 'fef01b9b-da30-4cb5-b6b9-ff34c5d2ca2e'
-        group-name: 'Test Group'
+        group: ${{ env.WF_GROUP_ID }}
+        group-name: 'powerplatform-actions-ci-test'
         role: 'System Customizer'
         team-type: 'AadSecurityGroup'
         membership-type: 'Members'
@@ -167,12 +200,13 @@ jobs:
         localize: true
         process-canvas-apps: true
 
-    - name: Test import-solution action with username/password
+    - name: Test import-solution action with service principal
       uses: ./import-solution
       with:
         environment-url: ${{ steps.create-environment.outputs.environment-url }}
-        user-name: ${{ env.WF_USERNAME }}
-        password-secret: ${{ secrets.PASSWORD_PPDEVTOOLS }}
+        app-id: ${{ secrets.PP_CI_APP_ID }}
+        tenant-id: ${{ secrets.PP_CI_TENANT_ID }}
+        client-secret: ${{ secrets.PP_CI_CLIENT_SECRET }}
         solution-file: 'src/test/data/emptySolution_0_1_0_0.zip'
         force-overwrite: true
         run-asynchronously: true
@@ -181,20 +215,22 @@ jobs:
       uses: ./add-solution-component
       with:
         environment-url: ${{ steps.create-environment.outputs.environment-url }}
-        user-name: ${{ env.WF_USERNAME }}
-        password-secret: ${{ secrets.PASSWORD_PPDEVTOOLS }}
+        app-id: ${{ secrets.PP_CI_APP_ID }}
+        tenant-id: ${{ secrets.PP_CI_TENANT_ID }}
+        client-secret: ${{ secrets.PP_CI_CLIENT_SECRET }}
         solution-name: emptySolution
         component: account
         component-type: 1
         add-required-components: true
 
-    - name: Test delete-environment action with username/password
+    - name: Test delete-environment action with service principal
       if: ${{ always() && steps.create-environment.outputs.environment-url != '' }}
       uses: ./delete-environment
       with:
         environment-url: ${{ steps.create-environment.outputs.environment-url }}
-        user-name: ${{ env.WF_USERNAME }}
-        password-secret: ${{ secrets.PASSWORD_PPDEVTOOLS }}
+        app-id: ${{ secrets.PP_CI_APP_ID }}
+        tenant-id: ${{ secrets.PP_CI_TENANT_ID }}
+        client-secret: ${{ secrets.PP_CI_CLIENT_SECRET }}
 
     - name: Upload pac CLI logs
       if: always()
