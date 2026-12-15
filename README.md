@@ -100,6 +100,27 @@ npm install
 gulp
 ```
 
+## PR integration test configuration
+
+The PR workflow uses a service principal in an approved test tenant with capacity
+for two disposable Sandbox environments. Configure these repository Actions secrets:
+`PP_CI_APP_ID` (application client ID), `PP_CI_TENANT_ID`, and `PP_CI_CLIENT_SECRET`.
+An authorized administrator must register the application as a
+[Power Platform management application](https://learn.microsoft.com/power-platform/admin/powerplatform-api-create-service-principal).
+This grants broad tenant-level management access; do not use a customer tenant.
+
+Configure repository Actions variables `PP_CI_TEST_USER_ID` (test user's Entra object ID),
+`PP_CI_TEST_GROUP_ID` (test security group's object ID), and `PP_CI_TEST_APP_ID`
+(a separate test application's client ID). The test application needs no credential
+and must not be the CI authentication application.
+
+The workflow grants the CI application System Administrator access only in each
+newly created test environment, runs user/application/group assignment and solution
+tests using service-principal authentication, and deletes that environment even if
+a later test fails. Environment names include the run ID and attempt to avoid
+collisions. This workflow no longer exercises username/password authentication;
+the separate rolling workflow configuration is unchanged.
+
 ## Refreshing actions in dist folder
 
 In a clean working directory, run ```npm run update-dist``` and commit and push only the updates in the ```./dist``` folder.

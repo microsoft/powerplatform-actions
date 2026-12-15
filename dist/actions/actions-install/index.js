@@ -20094,11 +20094,9 @@ function nugetInstall(packageName, packageVersion, nugetFeedOverride, nugetFeedU
     core.info(`Installing ${packageName}.${packageVersion} via nuget.exe`);
     yield checkForInstallationTool("nuget");
     const toolpath = yield fs.mkdtemp(path.join(os.tmpdir(), "powerplatform-actions-"));
-    let nugetConfigFile = void 0;
+    const nugetConfigFile = path.resolve(toolpath, "nuget.config");
     try {
-      if (nugetFeedOverride && nugetFeedOverride !== "https://api.nuget.org/v3/index.json") {
-        nugetConfigFile = yield createNugetConfigViaNuget(toolpath, nugetFeedOverride, nugetFeedUsername, nugetFeedPassword);
-      }
+      yield createNugetConfigViaNuget(nugetConfigFile, nugetFeedOverride || "https://api.nuget.org/v3/index.json", nugetFeedUsername, nugetFeedPassword);
       const installArgs = [
         "install",
         packageName,
@@ -20109,9 +20107,10 @@ function nugetInstall(packageName, packageVersion, nugetFeedOverride, nugetFeedU
         // There are no dependencies, so don't waste that time checking
         "-NonInteractive",
         "-OutputDirectory",
-        toolpath
+        toolpath,
+        "-ConfigFile",
+        nugetConfigFile
       ];
-      nugetConfigFile && installArgs.push("-ConfigFile", nugetConfigFile);
       yield exec.getExecOutput("nuget", installArgs);
       const pacPathWithoutExecutable = (0, node_path_1.resolve)(toolpath, packageName + "." + packageVersion, "tools");
       const pacPath = (0, node_path_1.resolve)(pacPathWithoutExecutable, "pac.exe");
@@ -20121,9 +20120,7 @@ function nugetInstall(packageName, packageVersion, nugetFeedOverride, nugetFeedU
         core.addPath(pacPathWithoutExecutable);
       }
     } finally {
-      if (nugetConfigFile) {
-        yield fs.rm(nugetConfigFile);
-      }
+      yield fs.rm(nugetConfigFile, { force: true });
     }
   });
 }
@@ -20132,13 +20129,10 @@ function dotnetInstall(packageName, packageVersion, nugetFeedOverride, nugetFeed
     core.info(`Installing ${packageName}.${packageVersion} via dotnet tool install`);
     yield checkForInstallationTool("dotnet");
     const toolpath = yield fs.mkdtemp(path.join(os.tmpdir(), "powerplatform-actions-"));
-    let nugetConfigFile = void 0;
+    const nugetConfigFile = path.resolve(toolpath, "nuget.config");
     try {
-      if (nugetFeedOverride && nugetFeedOverride !== "https://api.nuget.org/v3/index.json") {
-        nugetConfigFile = yield createNugetConfigViaDotnet(toolpath, nugetFeedOverride, nugetFeedUsername, nugetFeedPassword);
-      }
-      const installArgs = ["tool", "install", packageName, "--version", packageVersion, "--tool-path", toolpath];
-      nugetConfigFile && installArgs.push("--configfile", nugetConfigFile);
+      yield createNugetConfigViaDotnet(nugetConfigFile, nugetFeedOverride || "https://api.nuget.org/v3/index.json", nugetFeedUsername, nugetFeedPassword);
+      const installArgs = ["tool", "install", packageName, "--version", packageVersion, "--tool-path", toolpath, "--configfile", nugetConfigFile];
       yield exec.getExecOutput("dotnet", installArgs);
       core.exportVariable(runnerParameters_1.PacInstalledEnvVarName, "true");
       const pacPath = path.join(toolpath, os.platform() === "win32" ? "pac.exe" : "pac");
@@ -20148,30 +20142,24 @@ function dotnetInstall(packageName, packageVersion, nugetFeedOverride, nugetFeed
       }
       core.info(`pac installed to ${process.env[runnerParameters_1.PacPathEnvVarName]}`);
     } finally {
-      if (nugetConfigFile) {
-        yield fs.rm(nugetConfigFile);
-      }
+      yield fs.rm(nugetConfigFile, { force: true });
     }
   });
 }
-function createNugetConfigViaNuget(toolDirectory, nugetFeedOverride, nugetFeedUsername, nugetFeedPassword) {
+function createNugetConfigViaNuget(filename, nugetFeedOverride, nugetFeedUsername, nugetFeedPassword) {
   return __awaiter(this, void 0, void 0, function* () {
     core.info(`Adding nuget feed ${nugetFeedOverride} to nuget sources`);
-    const filename = path.resolve(toolDirectory, "nuget.config");
-    yield fs.writeFile(filename, `<?xml version="1.0" encoding="utf-8"?><configuration></configuration>`);
+    yield fs.writeFile(filename, `<?xml version="1.0" encoding="utf-8"?><configuration><packageSources><clear /></packageSources></configuration>`);
     const configArgs = ["sources", "add", "-name", "pacNugetFeed", "-source", nugetFeedOverride, `-ConfigFile`, filename];
     nugetFeedUsername && configArgs.push("-username", nugetFeedUsername);
     nugetFeedPassword && configArgs.push("-password", nugetFeedPassword);
     yield exec.getExecOutput("nuget", configArgs);
-    return filename;
   });
 }
-function createNugetConfigViaDotnet(toolDirectory, nugetFeedOverride, nugetFeedUsername, nugetFeedPassword) {
+function createNugetConfigViaDotnet(filename, nugetFeedOverride, nugetFeedUsername, nugetFeedPassword) {
   return __awaiter(this, void 0, void 0, function* () {
     core.info(`Adding nuget feed ${nugetFeedOverride} to dotnet nuget sources`);
-    const filename = path.resolve(toolDirectory, "nuget.config");
-    yield exec.getExecOutput("dotnet", ["new", "nugetconfig", "-o", toolDirectory]);
-    yield exec.getExecOutput("dotnet", ["nuget", "remove", "source", "nuget", "--configfile", filename]);
+    yield fs.writeFile(filename, `<?xml version="1.0" encoding="utf-8"?><configuration><packageSources><clear /></packageSources></configuration>`);
     const nugetSourceArgs = ["nuget", "add", "source", nugetFeedOverride, "--name", "pacNugetFeed", "--configfile", filename];
     nugetFeedUsername && nugetSourceArgs.push("--username", nugetFeedUsername);
     nugetFeedPassword && nugetSourceArgs.push("--password", nugetFeedPassword);
@@ -20179,7 +20167,6 @@ function createNugetConfigViaDotnet(toolDirectory, nugetFeedOverride, nugetFeedU
       nugetSourceArgs.push("--store-password-in-clear-text");
     }
     yield exec.getExecOutput("dotnet", nugetSourceArgs);
-    return filename;
   });
 }
 function checkForInstallationTool(toolName) {
